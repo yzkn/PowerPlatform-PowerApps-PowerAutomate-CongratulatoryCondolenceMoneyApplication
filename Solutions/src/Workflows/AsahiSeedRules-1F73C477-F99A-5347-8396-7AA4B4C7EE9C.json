@@ -1,0 +1,239 @@
+{
+  "properties": {
+    "connectionReferences": {
+      "shared_commondataserviceforapps": {
+        "runtimeSource": "embedded",
+        "connection": {
+          "connectionReferenceLogicalName": "ya_shareddataverse_asahi"
+        },
+        "api": {
+          "name": "shared_commondataserviceforapps"
+        }
+      },
+      "shared_office365": {
+        "runtimeSource": "embedded",
+        "connection": {
+          "connectionReferenceLogicalName": "ya_sharedoffice365_asahi"
+        },
+        "api": {
+          "name": "shared_office365"
+        }
+      }
+    },
+    "definition": {
+      "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+      "contentVersion": "1.0.0.0",
+      "parameters": {
+        "$connections": {
+          "defaultValue": {},
+          "type": "Object"
+        },
+        "$authentication": {
+          "defaultValue": {},
+          "type": "SecureObject"
+        },
+        "Asahi 管理者のメール (ya_asahi_adminmail)": {
+          "defaultValue": "なし",
+          "type": "String",
+          "metadata": {
+            "schemaName": "ya_asahi_adminmail",
+            "description": "フローが失敗したときの通知の宛先。「なし」にすると通知しない"
+          }
+        }
+      },
+      "triggers": {
+        "手動でフローをトリガーします": {
+          "type": "Request",
+          "kind": "Button",
+          "inputs": {
+            "schema": {
+              "type": "object",
+              "properties": {},
+              "required": []
+            }
+          }
+        }
+      },
+      "actions": {
+        "支給規定の初期値の登録の処理": {
+          "runAfter": {},
+          "type": "Scope",
+          "actions": {
+            "種類と金額の例": {
+              "runAfter": {},
+              "type": "Compose",
+              "inputs": [
+                {
+                  "name": "結婚祝金",
+                  "type": 100000000,
+                  "amount": 30000
+                },
+                {
+                  "name": "出産祝金",
+                  "type": 100000001,
+                  "amount": 10000
+                },
+                {
+                  "name": "傷病見舞金",
+                  "type": 100000002,
+                  "amount": 10000
+                },
+                {
+                  "name": "災害見舞金",
+                  "type": 100000003,
+                  "amount": 30000
+                },
+                {
+                  "name": "死亡弔慰金",
+                  "type": 100000004,
+                  "amount": 50000
+                }
+              ]
+            },
+            "登録済みの支給規定": {
+              "runAfter": {
+                "種類と金額の例": [
+                  "Succeeded"
+                ]
+              },
+              "type": "OpenApiConnection",
+              "inputs": {
+                "host": {
+                  "connectionName": "shared_commondataserviceforapps",
+                  "operationId": "ListRecords",
+                  "apiId": "/providers/Microsoft.PowerApps/apis/shared_commondataserviceforapps"
+                },
+                "parameters": {
+                  "entityName": "ya_allowancerules",
+                  "$select": "ya_applicationtype"
+                },
+                "authentication": "@parameters('$authentication')"
+              }
+            },
+            "登録済みの種類": {
+              "runAfter": {
+                "登録済みの支給規定": [
+                  "Succeeded"
+                ]
+              },
+              "type": "Select",
+              "inputs": {
+                "from": "@outputs('登録済みの支給規定')?['body/value']",
+                "select": "@item()?['ya_applicationtype']"
+              }
+            },
+            "まだない種類": {
+              "runAfter": {
+                "登録済みの種類": [
+                  "Succeeded"
+                ]
+              },
+              "type": "Query",
+              "inputs": {
+                "from": "@outputs('種類と金額の例')",
+                "where": "@not(contains(body('登録済みの種類'), item()?['type']))"
+              }
+            },
+            "種類ごとに": {
+              "runAfter": {
+                "まだない種類": [
+                  "Succeeded"
+                ]
+              },
+              "type": "Foreach",
+              "foreach": "@body('まだない種類')",
+              "runtimeConfiguration": {
+                "concurrency": {
+                  "repetitions": 1
+                }
+              },
+              "actions": {
+                "支給規定を登録する": {
+                  "runAfter": {},
+                  "type": "OpenApiConnection",
+                  "inputs": {
+                    "host": {
+                      "connectionName": "shared_commondataserviceforapps",
+                      "operationId": "CreateRecord",
+                      "apiId": "/providers/Microsoft.PowerApps/apis/shared_commondataserviceforapps"
+                    },
+                    "parameters": {
+                      "entityName": "ya_allowancerules",
+                      "item/ya_name": "@items('種類ごとに')?['name']",
+                      "item/ya_applicationtype": "@items('種類ごとに')?['type']",
+                      "item/ya_amount": "@items('種類ごとに')?['amount']",
+                      "item/ya_note": "例として登録した金額です。社内の規定に合わせて変更してください。"
+                    },
+                    "authentication": "@parameters('$authentication')"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "失敗したときの処理": {
+          "runAfter": {
+            "支給規定の初期値の登録の処理": [
+              "Failed",
+              "TimedOut"
+            ]
+          },
+          "type": "Scope",
+          "actions": {
+            "管理者のメールがあるとき": {
+              "runAfter": {},
+              "type": "If",
+              "expression": {
+                "contains": [
+                  "@parameters('Asahi 管理者のメール (ya_asahi_adminmail)')",
+                  "@@"
+                ]
+              },
+              "actions": {
+                "管理者に通知する": {
+                  "runAfter": {},
+                  "type": "OpenApiConnection",
+                  "inputs": {
+                    "host": {
+                      "connectionName": "shared_office365",
+                      "operationId": "SendEmailV2",
+                      "apiId": "/providers/Microsoft.PowerApps/apis/shared_office365"
+                    },
+                    "parameters": {
+                      "emailMessage/To": "@parameters('Asahi 管理者のメール (ya_asahi_adminmail)')",
+                      "emailMessage/Subject": "[Asahi] 支給規定の初期値の登録に失敗しました",
+                      "emailMessage/Body": "<p>フロー「支給規定の初期値の登録」の実行に失敗しました。</p><p><a href=\"https://make.powerautomate.com/environments/@{workflow()?['tags']?['environmentName']}/flows/@{workflow()?['name']}/runs/@{workflow()?['run']?['name']}\">実行の詳細</a></p>"
+                    },
+                    "authentication": "@parameters('$authentication')"
+                  }
+                }
+              },
+              "else": {
+                "actions": {}
+              }
+            },
+            "失敗で終了する": {
+              "runAfter": {
+                "管理者のメールがあるとき": [
+                  "Succeeded",
+                  "Failed",
+                  "TimedOut",
+                  "Skipped"
+                ]
+              },
+              "type": "Terminate",
+              "inputs": {
+                "runStatus": "Failed",
+                "runError": {
+                  "message": "支給規定の初期値の登録に失敗しました"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "templateName": null
+  },
+  "schemaVersion": "1.0.0.0"
+}

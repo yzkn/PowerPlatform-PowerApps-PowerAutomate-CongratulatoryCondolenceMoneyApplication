@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Role id="{48c1c227-97de-556b-b2c9-fce4bdf04b5a}" name="慶弔見舞金 申請者" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <IsCustomizable>1</IsCustomizable>
+  <IsAutoAssigned>0</IsAutoAssigned>
+  <RolePrivileges>
+    <RolePrivilege name="prvAppendToya_Application" level="Basic" />
+    <RolePrivilege name="prvAppendya_Application" level="Basic" />
+    <RolePrivilege name="prvCreateya_Application" level="Basic" />
+    <RolePrivilege name="prvDeleteya_Application" level="Basic" />
+    <RolePrivilege name="prvReadya_Application" level="Basic" />
+    <RolePrivilege name="prvReadya_allowancerule" level="Global" />
+    <RolePrivilege name="prvWriteya_Application" level="Basic" />
+  </RolePrivileges>
+</Role>

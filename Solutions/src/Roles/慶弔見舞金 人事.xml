@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Role id="{c9e91601-d069-5b65-8e2a-1abdd35e1f65}" name="慶弔見舞金 人事" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <IsCustomizable>1</IsCustomizable>
+  <IsAutoAssigned>0</IsAutoAssigned>
+  <RolePrivileges>
+    <RolePrivilege name="prvAppendToya_Application" level="Global" />
+    <RolePrivilege name="prvAppendToya_allowancerule" level="Global" />
+    <RolePrivilege name="prvAppendya_Application" level="Global" />
+    <RolePrivilege name="prvAppendya_allowancerule" level="Global" />
+    <RolePrivilege name="prvAssignya_Application" level="Global" />
+    <RolePrivilege name="prvCreateya_Application" level="Global" />
+    <RolePrivilege name="prvCreateya_allowancerule" level="Global" />
+    <RolePrivilege name="prvDeleteya_Application" level="Global" />
+    <RolePrivilege name="prvDeleteya_allowancerule" level="Global" />
+    <RolePrivilege name="prvReadya_Application" level="Global" />
+    <RolePrivilege name="prvReadya_allowancerule" level="Global" />
+    <RolePrivilege name="prvShareya_Application" level="Global" />
+    <RolePrivilege name="prvWriteya_Application" level="Global" />
+    <RolePrivilege name="prvWriteya_allowancerule" level="Global" />
+  </RolePrivileges>
+</Role>

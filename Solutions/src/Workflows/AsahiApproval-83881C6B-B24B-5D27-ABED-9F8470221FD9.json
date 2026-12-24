@@ -1,0 +1,1230 @@
+{
+  "properties": {
+    "connectionReferences": {
+      "shared_commondataserviceforapps": {
+        "runtimeSource": "embedded",
+        "connection": {
+          "connectionReferenceLogicalName": "ya_shareddataverse_asahi"
+        },
+        "api": {
+          "name": "shared_commondataserviceforapps"
+        }
+      },
+      "shared_approvals": {
+        "runtimeSource": "embedded",
+        "connection": {
+          "connectionReferenceLogicalName": "ya_sharedapprovals_asahi"
+        },
+        "api": {
+          "name": "shared_approvals"
+        }
+      },
+      "shared_office365": {
+        "runtimeSource": "embedded",
+        "connection": {
+          "connectionReferenceLogicalName": "ya_sharedoffice365_asahi"
+        },
+        "api": {
+          "name": "shared_office365"
+        }
+      }
+    },
+    "definition": {
+      "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+      "contentVersion": "1.0.0.0",
+      "parameters": {
+        "$connections": {
+          "defaultValue": {},
+          "type": "Object"
+        },
+        "$authentication": {
+          "defaultValue": {},
+          "type": "SecureObject"
+        },
+        "Asahi 管理者のメール (ya_asahi_adminmail)": {
+          "defaultValue": "なし",
+          "type": "String",
+          "metadata": {
+            "schemaName": "ya_asahi_adminmail",
+            "description": "フローが失敗したときの通知の宛先。「なし」にすると通知しない"
+          }
+        },
+        "Asahi 人事の承認者のメール (ya_asahi_hrmail)": {
+          "defaultValue": "なし",
+          "type": "String",
+          "metadata": {
+            "schemaName": "ya_asahi_hrmail",
+            "description": "人事の承認者のメールアドレス。複数の場合はセミコロン (;) で区切る。最初に回答した人の結果を使う"
+          }
+        }
+      },
+      "triggers": {
+        "申請中になったとき": {
+          "type": "OpenApiConnectionWebhook",
+          "inputs": {
+            "host": {
+              "connectionName": "shared_commondataserviceforapps",
+              "operationId": "SubscribeWebhookTrigger",
+              "apiId": "/providers/Microsoft.PowerApps/apis/shared_commondataserviceforapps"
+            },
+            "parameters": {
+              "subscriptionRequest/message": 4,
+              "subscriptionRequest/entityname": "ya_application",
+              "subscriptionRequest/scope": 4,
+              "subscriptionRequest/filteringattributes": "ya_progress",
+              "subscriptionRequest/filterexpression": "ya_progress eq 100000001"
+            },
+            "authentication": "@parameters('$authentication')"
+          }
+        }
+      },
+      "actions": {
+        "人事の結果を用意する": {
+          "runAfter": {},
+          "type": "InitializeVariable",
+          "inputs": {
+            "variables": [
+              {
+                "name": "人事の結果",
+                "type": "string",
+                "value": ""
+              }
+            ]
+          }
+        },
+        "人事への案内を用意する": {
+          "runAfter": {
+            "人事の結果を用意する": [
+              "Succeeded"
+            ]
+          },
+          "type": "InitializeVariable",
+          "inputs": {
+            "variables": [
+              {
+                "name": "人事への案内",
+                "type": "string",
+                "value": ""
+              }
+            ]
+          }
+        },
+        "慶弔見舞金申請の承認の処理": {
+          "runAfter": {
+            "人事への案内を用意する": [
+              "Succeeded"
+            ]
+          },
+          "type": "Scope",
+          "actions": {
+            "申請": {
+              "runAfter": {},
+              "type": "OpenApiConnection",
+              "inputs": {
+                "host": {
+                  "connectionName": "shared_commondataserviceforapps",
+                  "operationId": "GetItem",
+                  "apiId": "/providers/Microsoft.PowerApps/apis/shared_commondataserviceforapps"
+                },
+                "parameters": {
+                  "entityName": "ya_applications",
+                  "recordId": "@triggerOutputs()?['body/ya_applicationid']"
+                },
+                "authentication": "@parameters('$authentication')"
+              },
+              "description": "日付だけの列は、トリガーの値では 1 日ずれることがあるので、読み直した値を使う"
+            },
+            "承認の実行を記録する": {
+              "runAfter": {
+                "申請": [
+                  "Succeeded"
+                ]
+              },
+              "type": "OpenApiConnection",
+              "inputs": {
+                "host": {
+                  "connectionName": "shared_commondataserviceforapps",
+                  "operationId": "UpdateOnlyRecord",
+                  "apiId": "/providers/Microsoft.PowerApps/apis/shared_commondataserviceforapps"
+                },
+                "parameters": {
+                  "entityName": "ya_applications",
+                  "recordId": "@triggerOutputs()?['body/ya_applicationid']",
+                  "item/ya_approvalrun": "@workflow()?['run']?['name']",
+                  "item/ya_managercomment": "",
+                  "item/ya_hrcomment": ""
+                },
+                "authentication": "@parameters('$authentication')"
+              }
+            },
+            "記録した後の申請": {
+              "runAfter": {
+                "承認の実行を記録する": [
+                  "Succeeded"
+                ]
+              },
+              "type": "OpenApiConnection",
+              "inputs": {
+                "host": {
+                  "connectionName": "shared_commondataserviceforapps",
+                  "operationId": "GetItem",
+                  "apiId": "/providers/Microsoft.PowerApps/apis/shared_commondataserviceforapps"
+                },
+                "parameters": {
+                  "entityName": "ya_applications",
+                  "recordId": "@triggerOutputs()?['body/ya_applicationid']",
+                  "$select": "_modifiedby_value"
+                },
+                "authentication": "@parameters('$authentication')"
+              },
+              "description": "更新者は、このフローの接続のユーザーになる。申請の預け先として使う"
+            },
+            "申請者": {
+              "runAfter": {
+                "記録した後の申請": [
+                  "Succeeded"
+                ]
+              },
+              "type": "OpenApiConnection",
+              "inputs": {
+                "host": {
+                  "connectionName": "shared_commondataserviceforapps",
+                  "operationId": "GetItem",
+                  "apiId": "/providers/Microsoft.PowerApps/apis/shared_commondataserviceforapps"
+                },
+                "parameters": {
+                  "entityName": "systemusers",
+                  "recordId": "@outputs('申請')?['body/_createdby_value']",
+                  "$select": "fullname,internalemailaddress"
+                },
+                "authentication": "@parameters('$authentication')"
+              }
+            },
+            "上司がいないとき": {
+              "runAfter": {
+                "申請者": [
+                  "Succeeded"
+                ]
+              },
+              "type": "If",
+              "expression": {
+                "equals": [
+                  "@empty(outputs('申請')?['body/_ya_manager_value'])",
+                  true
+                ]
+              },
+              "actions": {
+                "上司の入力不足を記録する": {
+                  "runAfter": {},
+                  "type": "OpenApiConnection",
+                  "inputs": {
+                    "host": {
+                      "connectionName": "shared_commondataserviceforapps",
+                      "operationId": "UpdateOnlyRecord",
+                      "apiId": "/providers/Microsoft.PowerApps/apis/shared_commondataserviceforapps"
+                    },
+                    "parameters": {
+                      "entityName": "ya_applications",
+                      "recordId": "@triggerOutputs()?['body/ya_applicationid']",
+                      "item/ya_progress": 100000005,
+                      "item/ya_hrcomment": "「上司」を入力してください。",
+                      "item/ownerid@odata.bind": "/systemusers(@{outputs('申請')?['body/_createdby_value']})"
+                    },
+                    "authentication": "@parameters('$authentication')"
+                  }
+                },
+                "上司の入力不足を申請者に知らせる": {
+                  "runAfter": {
+                    "上司の入力不足を記録する": [
+                      "Succeeded"
+                    ]
+                  },
+                  "type": "OpenApiConnection",
+                  "inputs": {
+                    "host": {
+                      "connectionName": "shared_office365",
+                      "operationId": "SendEmailV2",
+                      "apiId": "/providers/Microsoft.PowerApps/apis/shared_office365"
+                    },
+                    "parameters": {
+                      "emailMessage/To": "@outputs('申請者')?['body/internalemailaddress']",
+                      "emailMessage/Subject": "[慶弔見舞金] 申請を差し戻しました",
+                      "emailMessage/Body": "<p>@{outputs('申請者')?['body/fullname']} さん</p><p>「上司」を入力して、「申請の状況」をもう一度「申請中」にしてください。</p><p>申請の ID: @{outputs('申請')?['body/ya_id']}</p>"
+                    },
+                    "authentication": "@parameters('$authentication')"
+                  }
+                },
+                "上司の入力不足で終わる": {
+                  "runAfter": {
+                    "上司の入力不足を申請者に知らせる": [
+                      "Succeeded"
+                    ]
+                  },
+                  "type": "Terminate",
+                  "inputs": {
+                    "runStatus": "Succeeded"
+                  }
+                }
+              },
+              "else": {
+                "actions": {}
+              }
+            },
+            "本人が上司のとき": {
+              "runAfter": {
+                "上司がいないとき": [
+                  "Succeeded"
+                ]
+              },
+              "type": "If",
+              "expression": {
+                "equals": [
+                  "@outputs('申請')?['body/_ya_manager_value']",
+                  "@outputs('申請')?['body/_createdby_value']"
+                ]
+              },
+              "actions": {
+                "本人の承認を記録する": {
+                  "runAfter": {},
+                  "type": "OpenApiConnection",
+                  "inputs": {
+                    "host": {
+                      "connectionName": "shared_commondataserviceforapps",
+                      "operationId": "UpdateOnlyRecord",
+                      "apiId": "/providers/Microsoft.PowerApps/apis/shared_commondataserviceforapps"
+                    },
+                    "parameters": {
+                      "entityName": "ya_applications",
+                      "recordId": "@triggerOutputs()?['body/ya_applicationid']",
+                      "item/ya_progress": 100000005,
+                      "item/ya_hrcomment": "申請者本人は承認できません。別の上司を選んでください。",
+                      "item/ownerid@odata.bind": "/systemusers(@{outputs('申請')?['body/_createdby_value']})"
+                    },
+                    "authentication": "@parameters('$authentication')"
+                  }
+                },
+                "本人の承認を申請者に知らせる": {
+                  "runAfter": {
+                    "本人の承認を記録する": [
+                      "Succeeded"
+                    ]
+                  },
+                  "type": "OpenApiConnection",
+                  "inputs": {
+                    "host": {
+                      "connectionName": "shared_office365",
+                      "operationId": "SendEmailV2",
+                      "apiId": "/providers/Microsoft.PowerApps/apis/shared_office365"
+                    },
+                    "parameters": {
+                      "emailMessage/To": "@outputs('申請者')?['body/internalemailaddress']",
+                      "emailMessage/Subject": "[慶弔見舞金] 申請を差し戻しました",
+                      "emailMessage/Body": "<p>@{outputs('申請者')?['body/fullname']} さん</p><p>申請者本人は承認できません。別の上司を選んで、もう一度申請してください。</p><p>申請の ID: @{outputs('申請')?['body/ya_id']}</p>"
+                    },
+                    "authentication": "@parameters('$authentication')"
+                  }
+                },
+                "本人の承認で終わる": {
+                  "runAfter": {
+                    "本人の承認を申請者に知らせる": [
+                      "Succeeded"
+                    ]
+                  },
+                  "type": "Terminate",
+                  "inputs": {
+                    "runStatus": "Succeeded"
+                  }
+                }
+              },
+              "else": {
+                "actions": {}
+              }
+            },
+            "支給規定": {
+              "runAfter": {
+                "本人が上司のとき": [
+                  "Succeeded"
+                ]
+              },
+              "type": "OpenApiConnection",
+              "inputs": {
+                "host": {
+                  "connectionName": "shared_commondataserviceforapps",
+                  "operationId": "ListRecords",
+                  "apiId": "/providers/Microsoft.PowerApps/apis/shared_commondataserviceforapps"
+                },
+                "parameters": {
+                  "entityName": "ya_allowancerules",
+                  "$select": "ya_amount",
+                  "$filter": "statecode eq 0 and ya_applicationtype eq @{outputs('申請')?['body/ya_applicationtype']}",
+                  "$top": 1
+                },
+                "authentication": "@parameters('$authentication')"
+              }
+            },
+            "支給規定がないとき": {
+              "runAfter": {
+                "支給規定": [
+                  "Succeeded"
+                ]
+              },
+              "type": "If",
+              "expression": {
+                "equals": [
+                  "@length(outputs('支給規定')?['body/value'])",
+                  0
+                ]
+              },
+              "actions": {
+                "支給規定の不足を記録する": {
+                  "runAfter": {},
+                  "type": "OpenApiConnection",
+                  "inputs": {
+                    "host": {
+                      "connectionName": "shared_commondataserviceforapps",
+                      "operationId": "UpdateOnlyRecord",
+                      "apiId": "/providers/Microsoft.PowerApps/apis/shared_commondataserviceforapps"
+                    },
+                    "parameters": {
+                      "entityName": "ya_applications",
+                      "recordId": "@triggerOutputs()?['body/ya_applicationid']",
+                      "item/ya_progress": 100000005,
+                      "item/ya_hrcomment": "支給規定に、種類「@{outputs('申請')?['body/ya_applicationtype@OData.Community.Display.V1.FormattedValue']}」が登録されていません。人事に連絡してください。",
+                      "item/ownerid@odata.bind": "/systemusers(@{outputs('申請')?['body/_createdby_value']})"
+                    },
+                    "authentication": "@parameters('$authentication')"
+                  }
+                },
+                "支給規定の不足を申請者に知らせる": {
+                  "runAfter": {
+                    "支給規定の不足を記録する": [
+                      "Succeeded"
+                    ]
+                  },
+                  "type": "OpenApiConnection",
+                  "inputs": {
+                    "host": {
+                      "connectionName": "shared_office365",
+                      "operationId": "SendEmailV2",
+                      "apiId": "/providers/Microsoft.PowerApps/apis/shared_office365"
+                    },
+                    "parameters": {
+                      "emailMessage/To": "@outputs('申請者')?['body/internalemailaddress']",
+                      "emailMessage/Subject": "[慶弔見舞金] 申請を差し戻しました",
+                      "emailMessage/Body": "<p>@{outputs('申請者')?['body/fullname']} さん</p><p>支給規定に、種類「@{outputs('申請')?['body/ya_applicationtype@OData.Community.Display.V1.FormattedValue']}」が登録されていないため、差し戻しました。人事に連絡してください。</p><p>申請の ID: @{outputs('申請')?['body/ya_id']}</p>"
+                    },
+                    "authentication": "@parameters('$authentication')"
+                  }
+                },
+                "支給規定の不足で終わる": {
+                  "runAfter": {
+                    "支給規定の不足を申請者に知らせる": [
+                      "Succeeded"
+                    ]
+                  },
+                  "type": "Terminate",
+                  "inputs": {
+                    "runStatus": "Succeeded"
+                  }
+                }
+              },
+              "else": {
+                "actions": {}
+              }
+            },
+            "規定額": {
+              "runAfter": {
+                "支給規定がないとき": [
+                  "Succeeded"
+                ]
+              },
+              "type": "Compose",
+              "inputs": "@first(outputs('支給規定')?['body/value'])?['ya_amount']"
+            },
+            "申請を預かる": {
+              "runAfter": {
+                "規定額": [
+                  "Succeeded"
+                ]
+              },
+              "type": "OpenApiConnection",
+              "inputs": {
+                "host": {
+                  "connectionName": "shared_commondataserviceforapps",
+                  "operationId": "UpdateOnlyRecord",
+                  "apiId": "/providers/Microsoft.PowerApps/apis/shared_commondataserviceforapps"
+                },
+                "parameters": {
+                  "entityName": "ya_applications",
+                  "recordId": "@triggerOutputs()?['body/ya_applicationid']",
+                  "item/ya_standardamount": "@outputs('規定額')",
+                  "item/ya_allowance": "@outputs('規定額')",
+                  "item/ya_amountreason": "",
+                  "item/ownerid@odata.bind": "/systemusers(@{outputs('記録した後の申請')?['body/_modifiedby_value']})"
+                },
+                "authentication": "@parameters('$authentication')"
+              }
+            },
+            "申請者に読み取りを共有する": {
+              "runAfter": {
+                "申請を預かる": [
+                  "Succeeded"
+                ]
+              },
+              "type": "OpenApiConnection",
+              "inputs": {
+                "host": {
+                  "connectionName": "shared_commondataserviceforapps",
+                  "operationId": "PerformUnboundAction",
+                  "apiId": "/providers/Microsoft.PowerApps/apis/shared_commondataserviceforapps"
+                },
+                "parameters": {
+                  "actionName": "GrantAccess",
+                  "item/Target": "ya_applications(@{triggerOutputs()?['body/ya_applicationid']})",
+                  "item/PrincipalAccess": {
+                    "AccessMask": "ReadAccess",
+                    "Principal": {
+                      "@{string('@odata.type')}": "Microsoft.Dynamics.CRM.systemuser",
+                      "systemuserid": "@{outputs('申請')?['body/_createdby_value']}"
+                    }
+                  }
+                },
+                "authentication": "@parameters('$authentication')"
+              }
+            },
+            "上司に読み取りを共有する": {
+              "runAfter": {
+                "申請者に読み取りを共有する": [
+                  "Succeeded"
+                ]
+              },
+              "type": "OpenApiConnection",
+              "inputs": {
+                "host": {
+                  "connectionName": "shared_commondataserviceforapps",
+                  "operationId": "PerformUnboundAction",
+                  "apiId": "/providers/Microsoft.PowerApps/apis/shared_commondataserviceforapps"
+                },
+                "parameters": {
+                  "actionName": "GrantAccess",
+                  "item/Target": "ya_applications(@{triggerOutputs()?['body/ya_applicationid']})",
+                  "item/PrincipalAccess": {
+                    "AccessMask": "ReadAccess",
+                    "Principal": {
+                      "@{string('@odata.type')}": "Microsoft.Dynamics.CRM.systemuser",
+                      "systemuserid": "@{outputs('申請')?['body/_ya_manager_value']}"
+                    }
+                  }
+                },
+                "authentication": "@parameters('$authentication')"
+              }
+            },
+            "上司": {
+              "runAfter": {
+                "上司に読み取りを共有する": [
+                  "Succeeded"
+                ]
+              },
+              "type": "OpenApiConnection",
+              "inputs": {
+                "host": {
+                  "connectionName": "shared_commondataserviceforapps",
+                  "operationId": "GetItem",
+                  "apiId": "/providers/Microsoft.PowerApps/apis/shared_commondataserviceforapps"
+                },
+                "parameters": {
+                  "entityName": "systemusers",
+                  "recordId": "@outputs('申請')?['body/_ya_manager_value']",
+                  "$select": "fullname,internalemailaddress"
+                },
+                "authentication": "@parameters('$authentication')"
+              }
+            },
+            "上司に承認を求めて待つ": {
+              "runAfter": {
+                "上司": [
+                  "Succeeded"
+                ]
+              },
+              "type": "OpenApiConnectionWebhook",
+              "inputs": {
+                "host": {
+                  "connectionName": "shared_approvals",
+                  "operationId": "StartAndWaitForAnApproval",
+                  "apiId": "/providers/Microsoft.PowerApps/apis/shared_approvals"
+                },
+                "parameters": {
+                  "approvalType": "Basic",
+                  "WebhookApprovalCreationInput/title": "慶弔見舞金の申請の承認 (@{outputs('申請')?['body/ya_id']})",
+                  "WebhookApprovalCreationInput/assignedTo": "@{outputs('上司')?['body/internalemailaddress']};",
+                  "WebhookApprovalCreationInput/details": "申請者: @{outputs('申請者')?['body/fullname']}\n\n所属: @{outputs('申請')?['body/ya_department']}\n\n種類: @{outputs('申請')?['body/ya_applicationtype@OData.Community.Display.V1.FormattedValue']}\n\n対象日: @{formatDateTime(outputs('申請')?['body/ya_targetdate'], 'yyyy/MM/dd')}\n\n規定額: @{formatNumber(float(outputs('規定額')), 'N0', 'ja-JP')} 円",
+                  "WebhookApprovalCreationInput/requestor": "@{outputs('申請者')?['body/internalemailaddress']};",
+                  "WebhookApprovalCreationInput/enableNotifications": true,
+                  "WebhookApprovalCreationInput/enableReassignment": true
+                },
+                "authentication": "@parameters('$authentication')"
+              },
+              "limit": {
+                "timeout": "P14D"
+              }
+            },
+            "上司の回答の後の申請": {
+              "runAfter": {
+                "上司に承認を求めて待つ": [
+                  "Succeeded",
+                  "TimedOut"
+                ]
+              },
+              "type": "OpenApiConnection",
+              "inputs": {
+                "host": {
+                  "connectionName": "shared_commondataserviceforapps",
+                  "operationId": "GetItem",
+                  "apiId": "/providers/Microsoft.PowerApps/apis/shared_commondataserviceforapps"
+                },
+                "parameters": {
+                  "entityName": "ya_applications",
+                  "recordId": "@triggerOutputs()?['body/ya_applicationid']",
+                  "$select": "ya_progress,ya_approvalrun"
+                },
+                "authentication": "@parameters('$authentication')"
+              }
+            },
+            "上司の確認中でなくなったとき": {
+              "runAfter": {
+                "上司の回答の後の申請": [
+                  "Succeeded"
+                ]
+              },
+              "type": "If",
+              "expression": {
+                "not": {
+                  "and": [
+                    {
+                      "equals": [
+                        "@outputs('上司の回答の後の申請')?['body/ya_progress']",
+                        100000001
+                      ]
+                    },
+                    {
+                      "equals": [
+                        "@outputs('上司の回答の後の申請')?['body/ya_approvalrun']",
+                        "@workflow()?['run']?['name']"
+                      ]
+                    }
+                  ]
+                }
+              },
+              "actions": {
+                "上司の確認中でなくなったので終わる": {
+                  "runAfter": {},
+                  "type": "Terminate",
+                  "inputs": {
+                    "runStatus": "Succeeded"
+                  }
+                }
+              },
+              "else": {
+                "actions": {}
+              }
+            },
+            "上司の回答がなかったとき": {
+              "runAfter": {
+                "上司の確認中でなくなったとき": [
+                  "Succeeded"
+                ]
+              },
+              "type": "If",
+              "expression": {
+                "equals": [
+                  "@empty(outputs('上司に承認を求めて待つ')?['body/outcome'])",
+                  true
+                ]
+              },
+              "actions": {
+                "上司の時間切れを記録する": {
+                  "runAfter": {},
+                  "type": "OpenApiConnection",
+                  "inputs": {
+                    "host": {
+                      "connectionName": "shared_commondataserviceforapps",
+                      "operationId": "UpdateOnlyRecord",
+                      "apiId": "/providers/Microsoft.PowerApps/apis/shared_commondataserviceforapps"
+                    },
+                    "parameters": {
+                      "entityName": "ya_applications",
+                      "recordId": "@triggerOutputs()?['body/ya_applicationid']",
+                      "item/ya_progress": 100000005,
+                      "item/ya_managercomment": "14 日の間に上司の回答がありませんでした。",
+                      "item/ownerid@odata.bind": "/systemusers(@{outputs('申請')?['body/_createdby_value']})"
+                    },
+                    "authentication": "@parameters('$authentication')"
+                  }
+                },
+                "上司の時間切れを申請者に知らせる": {
+                  "runAfter": {
+                    "上司の時間切れを記録する": [
+                      "Succeeded"
+                    ]
+                  },
+                  "type": "OpenApiConnection",
+                  "inputs": {
+                    "host": {
+                      "connectionName": "shared_office365",
+                      "operationId": "SendEmailV2",
+                      "apiId": "/providers/Microsoft.PowerApps/apis/shared_office365"
+                    },
+                    "parameters": {
+                      "emailMessage/To": "@outputs('申請者')?['body/internalemailaddress']",
+                      "emailMessage/Subject": "[慶弔見舞金] 上司の回答がありませんでした",
+                      "emailMessage/Body": "<p>@{outputs('申請者')?['body/fullname']} さん</p><p>14 日の間に上司の回答がなかったため、差し戻しました。上司に確かめて、もう一度申請してください。</p><p>申請の ID: @{outputs('申請')?['body/ya_id']}</p>"
+                    },
+                    "authentication": "@parameters('$authentication')"
+                  }
+                },
+                "上司の時間切れで終わる": {
+                  "runAfter": {
+                    "上司の時間切れを申請者に知らせる": [
+                      "Succeeded"
+                    ]
+                  },
+                  "type": "Terminate",
+                  "inputs": {
+                    "runStatus": "Succeeded"
+                  }
+                }
+              },
+              "else": {
+                "actions": {}
+              }
+            },
+            "上司が承認しなかったとき": {
+              "runAfter": {
+                "上司の回答がなかったとき": [
+                  "Succeeded"
+                ]
+              },
+              "type": "If",
+              "expression": {
+                "not": {
+                  "equals": [
+                    "@outputs('上司に承認を求めて待つ')?['body/outcome']",
+                    "Approve"
+                  ]
+                }
+              },
+              "actions": {
+                "上司の却下を記録する": {
+                  "runAfter": {},
+                  "type": "OpenApiConnection",
+                  "inputs": {
+                    "host": {
+                      "connectionName": "shared_commondataserviceforapps",
+                      "operationId": "UpdateOnlyRecord",
+                      "apiId": "/providers/Microsoft.PowerApps/apis/shared_commondataserviceforapps"
+                    },
+                    "parameters": {
+                      "entityName": "ya_applications",
+                      "recordId": "@triggerOutputs()?['body/ya_applicationid']",
+                      "item/ya_progress": 100000004,
+                      "item/ya_managercomment": "@{first(outputs('上司に承認を求めて待つ')?['body/responses'])?['comments']}"
+                    },
+                    "authentication": "@parameters('$authentication')"
+                  }
+                },
+                "上司の却下を申請者に知らせる": {
+                  "runAfter": {
+                    "上司の却下を記録する": [
+                      "Succeeded"
+                    ]
+                  },
+                  "type": "OpenApiConnection",
+                  "inputs": {
+                    "host": {
+                      "connectionName": "shared_office365",
+                      "operationId": "SendEmailV2",
+                      "apiId": "/providers/Microsoft.PowerApps/apis/shared_office365"
+                    },
+                    "parameters": {
+                      "emailMessage/To": "@outputs('申請者')?['body/internalemailaddress']",
+                      "emailMessage/Subject": "[慶弔見舞金] 申請が却下されました",
+                      "emailMessage/Body": "<p>@{outputs('申請者')?['body/fullname']} さん</p><p>上司が申請を却下しました。</p><p>コメント: @{first(outputs('上司に承認を求めて待つ')?['body/responses'])?['comments']}</p><p>申請の ID: @{outputs('申請')?['body/ya_id']}</p>"
+                    },
+                    "authentication": "@parameters('$authentication')"
+                  }
+                },
+                "上司の却下で終わる": {
+                  "runAfter": {
+                    "上司の却下を申請者に知らせる": [
+                      "Succeeded"
+                    ]
+                  },
+                  "type": "Terminate",
+                  "inputs": {
+                    "runStatus": "Succeeded"
+                  }
+                }
+              },
+              "else": {
+                "actions": {}
+              }
+            },
+            "人事に回す": {
+              "runAfter": {
+                "上司が承認しなかったとき": [
+                  "Succeeded"
+                ]
+              },
+              "type": "OpenApiConnection",
+              "inputs": {
+                "host": {
+                  "connectionName": "shared_commondataserviceforapps",
+                  "operationId": "UpdateOnlyRecord",
+                  "apiId": "/providers/Microsoft.PowerApps/apis/shared_commondataserviceforapps"
+                },
+                "parameters": {
+                  "entityName": "ya_applications",
+                  "recordId": "@triggerOutputs()?['body/ya_applicationid']",
+                  "item/ya_progress": 100000002,
+                  "item/ya_managercomment": "@{first(outputs('上司に承認を求めて待つ')?['body/responses'])?['comments']}"
+                },
+                "authentication": "@parameters('$authentication')"
+              }
+            },
+            "人事の確認": {
+              "runAfter": {
+                "人事に回す": [
+                  "Succeeded"
+                ]
+              },
+              "type": "Until",
+              "expression": "@not(empty(variables('人事の結果')))",
+              "limit": {
+                "count": 10,
+                "timeout": "P14D"
+              },
+              "actions": {
+                "人事に承認を求めて待つ": {
+                  "runAfter": {},
+                  "type": "OpenApiConnectionWebhook",
+                  "inputs": {
+                    "host": {
+                      "connectionName": "shared_approvals",
+                      "operationId": "StartAndWaitForAnApproval",
+                      "apiId": "/providers/Microsoft.PowerApps/apis/shared_approvals"
+                    },
+                    "parameters": {
+                      "approvalType": "Basic",
+                      "WebhookApprovalCreationInput/title": "慶弔見舞金の申請の確認 (@{outputs('申請')?['body/ya_id']})",
+                      "WebhookApprovalCreationInput/assignedTo": "@parameters('Asahi 人事の承認者のメール (ya_asahi_hrmail)')",
+                      "WebhookApprovalCreationInput/details": "@{variables('人事への案内')}申請者: @{outputs('申請者')?['body/fullname']}\n\n所属: @{outputs('申請')?['body/ya_department']}\n\n種類: @{outputs('申請')?['body/ya_applicationtype@OData.Community.Display.V1.FormattedValue']}\n\n対象日: @{formatDateTime(outputs('申請')?['body/ya_targetdate'], 'yyyy/MM/dd')}\n\n規定額: @{formatNumber(float(outputs('規定額')), 'N0', 'ja-JP')} 円\n\n上司のコメント: @{first(outputs('上司に承認を求めて待つ')?['body/responses'])?['comments']}\n\n支給額を変える場合は、承認する前に、アプリで「Allowance」と「規定と違う理由」を入力して保存してください。",
+                      "WebhookApprovalCreationInput/requestor": "@{outputs('申請者')?['body/internalemailaddress']};",
+                      "WebhookApprovalCreationInput/enableNotifications": true,
+                      "WebhookApprovalCreationInput/enableReassignment": true
+                    },
+                    "authentication": "@parameters('$authentication')"
+                  },
+                  "limit": {
+                    "timeout": "P14D"
+                  }
+                },
+                "確認後の申請": {
+                  "runAfter": {
+                    "人事に承認を求めて待つ": [
+                      "Succeeded",
+                      "TimedOut"
+                    ]
+                  },
+                  "type": "OpenApiConnection",
+                  "inputs": {
+                    "host": {
+                      "connectionName": "shared_commondataserviceforapps",
+                      "operationId": "GetItem",
+                      "apiId": "/providers/Microsoft.PowerApps/apis/shared_commondataserviceforapps"
+                    },
+                    "parameters": {
+                      "entityName": "ya_applications",
+                      "recordId": "@triggerOutputs()?['body/ya_applicationid']"
+                    },
+                    "authentication": "@parameters('$authentication')"
+                  }
+                },
+                "理由が足りないとき": {
+                  "runAfter": {
+                    "確認後の申請": [
+                      "Succeeded"
+                    ]
+                  },
+                  "type": "If",
+                  "expression": {
+                    "and": [
+                      {
+                        "equals": [
+                          "@outputs('人事に承認を求めて待つ')?['body/outcome']",
+                          "Approve"
+                        ]
+                      },
+                      {
+                        "not": {
+                          "equals": [
+                            "@float(coalesce(outputs('確認後の申請')?['body/ya_allowance'], -1))",
+                            "@float(outputs('規定額'))"
+                          ]
+                        }
+                      },
+                      {
+                        "equals": [
+                          "@empty(trim(coalesce(outputs('確認後の申請')?['body/ya_amountreason'], '')))",
+                          true
+                        ]
+                      }
+                    ]
+                  },
+                  "actions": {
+                    "理由の入力を求める": {
+                      "runAfter": {},
+                      "type": "SetVariable",
+                      "inputs": {
+                        "name": "人事への案内",
+                        "value": "【もう一度確認してください】支給額が規定額と違いますが、「規定と違う理由」が入力されていません。理由を入力して保存してから、承認してください。\n\n"
+                      }
+                    }
+                  },
+                  "else": {
+                    "actions": {
+                      "人事の結果を決める": {
+                        "runAfter": {},
+                        "type": "SetVariable",
+                        "inputs": {
+                          "name": "人事の結果",
+                          "value": "@coalesce(outputs('人事に承認を求めて待つ')?['body/outcome'], '回答なし')"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "人事の回答の後の申請": {
+              "runAfter": {
+                "人事の確認": [
+                  "Succeeded",
+                  "TimedOut"
+                ]
+              },
+              "type": "OpenApiConnection",
+              "inputs": {
+                "host": {
+                  "connectionName": "shared_commondataserviceforapps",
+                  "operationId": "GetItem",
+                  "apiId": "/providers/Microsoft.PowerApps/apis/shared_commondataserviceforapps"
+                },
+                "parameters": {
+                  "entityName": "ya_applications",
+                  "recordId": "@triggerOutputs()?['body/ya_applicationid']",
+                  "$select": "ya_progress,ya_approvalrun,ya_allowance"
+                },
+                "authentication": "@parameters('$authentication')"
+              }
+            },
+            "人事の確認中でなくなったとき": {
+              "runAfter": {
+                "人事の回答の後の申請": [
+                  "Succeeded"
+                ]
+              },
+              "type": "If",
+              "expression": {
+                "not": {
+                  "and": [
+                    {
+                      "equals": [
+                        "@outputs('人事の回答の後の申請')?['body/ya_progress']",
+                        100000002
+                      ]
+                    },
+                    {
+                      "equals": [
+                        "@outputs('人事の回答の後の申請')?['body/ya_approvalrun']",
+                        "@workflow()?['run']?['name']"
+                      ]
+                    }
+                  ]
+                }
+              },
+              "actions": {
+                "人事の確認中でなくなったので終わる": {
+                  "runAfter": {},
+                  "type": "Terminate",
+                  "inputs": {
+                    "runStatus": "Succeeded"
+                  }
+                }
+              },
+              "else": {
+                "actions": {}
+              }
+            },
+            "人事の回答がなかったとき": {
+              "runAfter": {
+                "人事の確認中でなくなったとき": [
+                  "Succeeded"
+                ]
+              },
+              "type": "If",
+              "expression": {
+                "or": [
+                  {
+                    "equals": [
+                      "@empty(variables('人事の結果'))",
+                      true
+                    ]
+                  },
+                  {
+                    "equals": [
+                      "@variables('人事の結果')",
+                      "回答なし"
+                    ]
+                  }
+                ]
+              },
+              "actions": {
+                "人事の時間切れを記録する": {
+                  "runAfter": {},
+                  "type": "OpenApiConnection",
+                  "inputs": {
+                    "host": {
+                      "connectionName": "shared_commondataserviceforapps",
+                      "operationId": "UpdateOnlyRecord",
+                      "apiId": "/providers/Microsoft.PowerApps/apis/shared_commondataserviceforapps"
+                    },
+                    "parameters": {
+                      "entityName": "ya_applications",
+                      "recordId": "@triggerOutputs()?['body/ya_applicationid']",
+                      "item/ya_progress": 100000005,
+                      "item/ya_hrcomment": "14 日の間に人事の承認が終わりませんでした。",
+                      "item/ownerid@odata.bind": "/systemusers(@{outputs('申請')?['body/_createdby_value']})"
+                    },
+                    "authentication": "@parameters('$authentication')"
+                  }
+                },
+                "人事の時間切れを申請者に知らせる": {
+                  "runAfter": {
+                    "人事の時間切れを記録する": [
+                      "Succeeded"
+                    ]
+                  },
+                  "type": "OpenApiConnection",
+                  "inputs": {
+                    "host": {
+                      "connectionName": "shared_office365",
+                      "operationId": "SendEmailV2",
+                      "apiId": "/providers/Microsoft.PowerApps/apis/shared_office365"
+                    },
+                    "parameters": {
+                      "emailMessage/To": "@outputs('申請者')?['body/internalemailaddress']",
+                      "emailMessage/Subject": "[慶弔見舞金] 人事の回答がありませんでした",
+                      "emailMessage/Body": "<p>@{outputs('申請者')?['body/fullname']} さん</p><p>14 日の間に人事の承認が終わらなかったため、差し戻しました。人事に確かめて、もう一度申請してください。</p><p>申請の ID: @{outputs('申請')?['body/ya_id']}</p>"
+                    },
+                    "authentication": "@parameters('$authentication')"
+                  }
+                },
+                "人事の時間切れで終わる": {
+                  "runAfter": {
+                    "人事の時間切れを申請者に知らせる": [
+                      "Succeeded"
+                    ]
+                  },
+                  "type": "Terminate",
+                  "inputs": {
+                    "runStatus": "Succeeded"
+                  }
+                }
+              },
+              "else": {
+                "actions": {}
+              }
+            },
+            "人事が承認しなかったとき": {
+              "runAfter": {
+                "人事の回答がなかったとき": [
+                  "Succeeded"
+                ]
+              },
+              "type": "If",
+              "expression": {
+                "not": {
+                  "equals": [
+                    "@variables('人事の結果')",
+                    "Approve"
+                  ]
+                }
+              },
+              "actions": {
+                "人事の却下を記録する": {
+                  "runAfter": {},
+                  "type": "OpenApiConnection",
+                  "inputs": {
+                    "host": {
+                      "connectionName": "shared_commondataserviceforapps",
+                      "operationId": "UpdateOnlyRecord",
+                      "apiId": "/providers/Microsoft.PowerApps/apis/shared_commondataserviceforapps"
+                    },
+                    "parameters": {
+                      "entityName": "ya_applications",
+                      "recordId": "@triggerOutputs()?['body/ya_applicationid']",
+                      "item/ya_progress": 100000004,
+                      "item/ya_hrcomment": "@{first(outputs('人事に承認を求めて待つ')?['body/responses'])?['comments']}"
+                    },
+                    "authentication": "@parameters('$authentication')"
+                  }
+                },
+                "人事の却下を申請者に知らせる": {
+                  "runAfter": {
+                    "人事の却下を記録する": [
+                      "Succeeded"
+                    ]
+                  },
+                  "type": "OpenApiConnection",
+                  "inputs": {
+                    "host": {
+                      "connectionName": "shared_office365",
+                      "operationId": "SendEmailV2",
+                      "apiId": "/providers/Microsoft.PowerApps/apis/shared_office365"
+                    },
+                    "parameters": {
+                      "emailMessage/To": "@outputs('申請者')?['body/internalemailaddress']",
+                      "emailMessage/Subject": "[慶弔見舞金] 申請が却下されました",
+                      "emailMessage/Body": "<p>@{outputs('申請者')?['body/fullname']} さん</p><p>人事が申請を却下しました。</p><p>コメント: @{first(outputs('人事に承認を求めて待つ')?['body/responses'])?['comments']}</p><p>申請の ID: @{outputs('申請')?['body/ya_id']}</p>"
+                    },
+                    "authentication": "@parameters('$authentication')"
+                  }
+                },
+                "人事の却下で終わる": {
+                  "runAfter": {
+                    "人事の却下を申請者に知らせる": [
+                      "Succeeded"
+                    ]
+                  },
+                  "type": "Terminate",
+                  "inputs": {
+                    "runStatus": "Succeeded"
+                  }
+                }
+              },
+              "else": {
+                "actions": {}
+              }
+            },
+            "承認を記録する": {
+              "runAfter": {
+                "人事が承認しなかったとき": [
+                  "Succeeded"
+                ]
+              },
+              "type": "OpenApiConnection",
+              "inputs": {
+                "host": {
+                  "connectionName": "shared_commondataserviceforapps",
+                  "operationId": "UpdateOnlyRecord",
+                  "apiId": "/providers/Microsoft.PowerApps/apis/shared_commondataserviceforapps"
+                },
+                "parameters": {
+                  "entityName": "ya_applications",
+                  "recordId": "@triggerOutputs()?['body/ya_applicationid']",
+                  "item/ya_progress": 100000003,
+                  "item/ya_hrcomment": "@{first(outputs('人事に承認を求めて待つ')?['body/responses'])?['comments']}",
+                  "item/ya_approvedon": "@formatDateTime(convertTimeZone(utcNow(), 'UTC', 'Tokyo Standard Time'), 'yyyy-MM-dd')"
+                },
+                "authentication": "@parameters('$authentication')"
+              }
+            },
+            "承認を申請者に知らせる": {
+              "runAfter": {
+                "承認を記録する": [
+                  "Succeeded"
+                ]
+              },
+              "type": "OpenApiConnection",
+              "inputs": {
+                "host": {
+                  "connectionName": "shared_office365",
+                  "operationId": "SendEmailV2",
+                  "apiId": "/providers/Microsoft.PowerApps/apis/shared_office365"
+                },
+                "parameters": {
+                  "emailMessage/To": "@outputs('申請者')?['body/internalemailaddress']",
+                  "emailMessage/Subject": "[慶弔見舞金] 申請が承認されました",
+                  "emailMessage/Body": "<p>@{outputs('申請者')?['body/fullname']} さん</p><p>申請が承認されました。</p><p>種類: @{outputs('申請')?['body/ya_applicationtype@OData.Community.Display.V1.FormattedValue']}<br>支給額: @{formatNumber(float(outputs('人事の回答の後の申請')?['body/ya_allowance']), 'N0', 'ja-JP')} 円</p><p>申請の ID: @{outputs('申請')?['body/ya_id']}</p>"
+                },
+                "authentication": "@parameters('$authentication')"
+              }
+            }
+          }
+        },
+        "失敗したときの処理": {
+          "runAfter": {
+            "慶弔見舞金申請の承認の処理": [
+              "Failed",
+              "TimedOut"
+            ]
+          },
+          "type": "Scope",
+          "actions": {
+            "管理者のメールがあるとき": {
+              "runAfter": {},
+              "type": "If",
+              "expression": {
+                "contains": [
+                  "@parameters('Asahi 管理者のメール (ya_asahi_adminmail)')",
+                  "@@"
+                ]
+              },
+              "actions": {
+                "管理者に通知する": {
+                  "runAfter": {},
+                  "type": "OpenApiConnection",
+                  "inputs": {
+                    "host": {
+                      "connectionName": "shared_office365",
+                      "operationId": "SendEmailV2",
+                      "apiId": "/providers/Microsoft.PowerApps/apis/shared_office365"
+                    },
+                    "parameters": {
+                      "emailMessage/To": "@parameters('Asahi 管理者のメール (ya_asahi_adminmail)')",
+                      "emailMessage/Subject": "[Asahi] 承認の処理に失敗しました",
+                      "emailMessage/Body": "<p>フロー「慶弔見舞金申請の承認」の実行に失敗しました。</p><p><a href=\"https://make.powerautomate.com/environments/@{workflow()?['tags']?['environmentName']}/flows/@{workflow()?['name']}/runs/@{workflow()?['run']?['name']}\">実行の詳細</a></p>"
+                    },
+                    "authentication": "@parameters('$authentication')"
+                  }
+                }
+              },
+              "else": {
+                "actions": {}
+              }
+            },
+            "失敗で終了する": {
+              "runAfter": {
+                "管理者のメールがあるとき": [
+                  "Succeeded",
+                  "Failed",
+                  "TimedOut",
+                  "Skipped"
+                ]
+              },
+              "type": "Terminate",
+              "inputs": {
+                "runStatus": "Failed",
+                "runError": {
+                  "message": "承認の処理に失敗しました"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "templateName": null
+  },
+  "schemaVersion": "1.0.0.0"
+}
